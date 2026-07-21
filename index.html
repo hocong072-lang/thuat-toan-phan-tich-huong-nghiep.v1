@@ -3809,55 +3809,58 @@
         // ╚══════════════════════════════════════════════════════════════════╝
 
         // ────────────────────────────────────────────────────────────────────
-        // 🤖 1. GEMINI API — dùng cho CHATBOX AI ở dưới các phần kết quả
-        //    👉 Lấy API key miễn phí tại: https://aistudio.google.com/app/apikey
-        //    👉 Dán API key của bạn vào giữa 2 dấu ngoặc kép bên dưới:
+        // 🤖 1. GROQ API — dùng cho CHATBOX AI (bên trong) và nút AI tròn (bên ngoài)
+        //    👉 Lấy API key MIỄN PHÍ tại: https://console.groq.com/keys
+        //    👉 Key có dạng bắt đầu bằng "gsk_..." — dán vào giữa 2 dấu ngoặc kép:
+        //    ⚠️ File HTML công khai sẽ để lộ key này; nên đặt giới hạn / thay key định kỳ.
         // ────────────────────────────────────────────────────────────────────
-        const GEMINI_API_KEY = "AIzaSyBIXXtw-8jG5SDfd1eGFlwUtOsawTUbQQA"; // ← ĐIỀN GEMINI API KEY VÀO ĐÂY
+        const GROQ_API_KEY = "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"; // ← ĐIỀN GROQ API KEY VÀO ĐÂY
 
         // ────────────────────────────────────────────────────────────────────
         // 🤖 MODEL AI DÙNG CHUNG cho cả nút AI tròn (bên ngoài) và chatbox AI
         //    giải đáp thắc mắc ở phần kết quả (bên trong). Đổi 1 chỗ, cả 2 cùng đổi.
-        //    Dùng Google Gemini (gọi trực tiếp từ trình duyệt được, hợp với hosting tĩnh).
+        //    Dùng Groq (gọi trực tiếp từ trình duyệt được, hợp với hosting tĩnh).
         // ────────────────────────────────────────────────────────────────────
-        const AI_MODEL = "gemini-2.5-flash";
+        const AI_MODEL = "llama-3.3-70b-versatile";
         window.AI_MODEL = AI_MODEL;
-        window.GEMINI_API_KEY = GEMINI_API_KEY;
+        window.GROQ_API_KEY = GROQ_API_KEY;
 
-        // Hàm gọi AI DÙNG CHUNG (Gemini REST). Trả về chuỗi text hoặc null nếu lỗi.
-        // Cả nút AI tròn bên ngoài và chatbox bên trong đều gọi hàm này.
+        // Hàm gọi AI DÙNG CHUNG (Groq, chuẩn OpenAI chat/completions).
+        // Trả về chuỗi text hoặc null nếu lỗi. Cả chatbox và nút AI tròn đều gọi hàm này.
         window.callAI = async function (prompt) {
-            const key = window.GEMINI_API_KEY;
+            const key = window.GROQ_API_KEY;
             if (!key || key.length < 20 || key.includes('ĐIỀN')) {
-                console.log('Chưa cấu hình GEMINI_API_KEY hợp lệ.');
+                console.log('Chưa cấu hình GROQ_API_KEY hợp lệ.');
                 return null;
             }
-            // Thử lần lượt vài model để phòng khi 1 model bị giới hạn.
-            const models = [window.AI_MODEL, 'gemini-2.0-flash', 'gemini-1.5-flash'];
-            const body = JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] });
+            // Thử lần lượt vài model để phòng khi 1 model bị giới hạn/ngừng hỗ trợ.
+            const models = [window.AI_MODEL, 'llama-3.1-8b-instant', 'gemma2-9b-it'];
             for (const model of models) {
-                const attempts = [
-                    { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
-                      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key } },
-                    { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
-                      headers: { 'Content-Type': 'application/json' } }
-                ];
-                for (const a of attempts) {
-                    try {
-                        const res = await fetch(a.url, { method: 'POST', headers: a.headers, body: body });
-                        if (!res.ok) {
-                            const errText = await res.text().catch(function () { return ''; });
-                            console.log('Gemini ' + model + ' HTTP ' + res.status + ': ' + errText.slice(0, 200));
-                            continue;
-                        }
-                        const data = await res.json();
-                        const text = data && data.candidates && data.candidates[0] &&
-                            data.candidates[0].content && data.candidates[0].content.parts &&
-                            data.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
-                        if (text) return text;
-                    } catch (e) {
-                        console.log('Gemini error (' + model + '):', e);
+                try {
+                    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Authorization": "Bearer " + key
+                        },
+                        body: JSON.stringify({
+                            model: model,
+                            messages: [{ role: "user", content: prompt }],
+                            temperature: 0.7,
+                            max_tokens: 1024
+                        })
+                    });
+                    if (!res.ok) {
+                        const errText = await res.text().catch(function () { return ''; });
+                        console.log('Groq ' + model + ' HTTP ' + res.status + ': ' + errText.slice(0, 200));
+                        continue;
                     }
+                    const data = await res.json();
+                    const text = data && data.choices && data.choices[0] &&
+                        data.choices[0].message && data.choices[0].message.content;
+                    if (text) return text;
+                } catch (e) {
+                    console.log('Groq error (' + model + '):', e);
                 }
             }
             return null;
@@ -5996,11 +5999,11 @@
             // Chatbox gọi thẳng Gemini API qua REST (hàm callGeminiAPI bên dưới) — không cần SDK
         }
 
-        // ==================== GỌI GEMINI API (REST) CHO CHATBOX ====================
-        // Chatbox AI ở dưới các phần kết quả sẽ gọi hàm này bằng GEMINI_API_KEY cấu hình ở đầu file
+        // ==================== GỌI GROQ API CHO CHATBOX ====================
+        // Chatbox AI ở dưới các phần kết quả gọi hàm callAI (Groq) cấu hình ở đầu file
         function isGeminiConfigured() {
-            // Dùng Gemini gọi trực tiếp từ trình duyệt: cần có GEMINI_API_KEY hợp lệ.
-            return window.GEMINI_API_KEY && window.GEMINI_API_KEY.length > 20 && !window.GEMINI_API_KEY.includes('ĐIỀN');
+            // Dùng Groq gọi trực tiếp từ trình duyệt: cần có GROQ_API_KEY hợp lệ.
+            return window.GROQ_API_KEY && window.GROQ_API_KEY.length > 20 && !window.GROQ_API_KEY.includes('ĐIỀN');
         }
 
         async function callGeminiAPI(prompt) {
